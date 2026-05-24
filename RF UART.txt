@@ -1,0 +1,103 @@
+const int rfPin = A2;
+int thresh_RF = 800; 
+
+String strName = "";
+char char_in;
+bool chkFlag = false;
+int currIdx = 0;
+String arrInp[5];
+
+String getFreq_str(String arrInp[5]){
+  int countsArr[5];
+  for (int i = 0; i < 5; i++) {
+    countsArr[i] = 1;
+    for(int j = i + 1; j < 5; j++){
+      if(arrInp[i] == arrInp[j]){
+        countsArr[i]++;
+      }
+    }
+  }
+  int maxVal_cnt = 0;
+  for(int x = 1; x < 5; x++){
+    if(countsArr[x] > countsArr[maxVal_cnt]){
+      maxVal_cnt = x;
+    }
+  }
+  return arrInp[maxVal_cnt];
+}
+
+bool chkSecurityKey() {
+  unsigned long timeOutLim = micros() + 25000;
+  bool edge1_found = false;
+  unsigned long timeOfEdge1 = 0;
+  bool prevLow = (analogRead(rfPin) < thresh_RF);
+
+  while (micros() < timeOutLim) {
+    bool isHigh = (analogRead(rfPin) > thresh_RF);
+    
+    if (prevLow && isHigh) { 
+      if (!edge1_found) {
+        edge1_found = true;
+        timeOfEdge1 = micros();
+      } else {
+        unsigned long T_period = micros() - timeOfEdge1;
+        
+        if (T_period > 5000 && T_period < 8000) {
+          return true;
+        } else {
+          return false;
+        }
+      }
+    }
+    prevLow = !isHigh;
+  }
+  return false;
+}
+
+void setup() {
+  Serial.begin(9600);
+  Serial1.begin(600); 
+  pinMode(rfPin, INPUT);
+  Serial.println("System Initialized: Frequency-Selective Gating Active.");
+}
+
+void loop() {
+  bool unlockedState = chkSecurityKey();
+
+  if (unlockedState) {
+    
+    while(Serial1.available() && currIdx < 5) {
+      char_in = Serial1.read();
+      
+      if(char_in == '#' && chkFlag == false){
+        strName = "#";
+        chkFlag = true;
+      }
+      else if(chkFlag == true){
+        strName += char_in;
+        if(strName.length() == 4){ 
+          arrInp[currIdx] = strName;
+          currIdx++;
+          chkFlag = false;
+        }
+      }
+    }
+    
+    if (currIdx == 5) {
+      String freq_max_str = getFreq_str(arrInp);
+      Serial.print("[SECURE LINK ACTIVE] Payload Decoded: ");
+      Serial.println(freq_max_str);
+      currIdx = 0; 
+    }
+    
+  } else {
+    if (Serial1.available()) {
+      while(Serial1.available()){
+        Serial1.read(); 
+      }
+      Serial.println("[WARNING] Unauthorized Acoustic Data Detected. 150Hz Key Missing.");
+      currIdx = 0; 
+      chkFlag = false;
+    }
+  }
+}
